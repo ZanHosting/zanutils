@@ -55,15 +55,15 @@ use const MB_CASE_TITLE;
 use const PHP_QUERY_RFC3986;
 
 /**
- * The general helpers, all in one place: encoding, hashing and IDs,
- * text, numbers and times as people read them, and URIs.
+ * General-purpose helpers for encoding, hashing, IDs, human-readable text,
+ * numbers, timestamps, and URIs.
  */
 final class ZanUtils
 {
-    /** The seconds in a day, as Unix time counts them. */
+    /** Number of seconds in a Unix day. */
     public const int SECONDS_A_DAY = 86_400;
 
-    /** Bytes as URL-safe base64 without padding (RFC 4648 §5). */
+    /** Encodes bytes as unpadded URL-safe base64 (RFC 4648 §5). */
     public static function base64UrlEncode(string $data): string
     {
         return rtrim(
@@ -73,8 +73,8 @@ final class ZanUtils
     }
 
     /**
-     * URL-safe base64, padded or not, back to bytes; null when it is not
-     * base64url.
+     * Decodes URL-safe base64 (padded or unpadded) to bytes, or returns null
+     * if the input is not valid base64url.
      */
     public static function base64UrlDecode(string $data): ?string
     {
@@ -88,10 +88,8 @@ final class ZanUtils
     }
 
     /**
-     * JSON text as a PHP array when it is a JSON object or list; null for
-     * anything else: malformed, a bare value, or nested deeper than
-     * `$depth`. It never throws, so text from outside, which may be
-     * anything, comes back as an answer.
+     * Decodes a JSON object or array into a PHP array, returning null for
+     * malformed JSON, scalar values, or nesting deeper than `$depth`. Never throws.
      *
      * @param positive-int $depth
      *
@@ -106,12 +104,11 @@ final class ZanUtils
     }
 
     /**
-     * Whether `$address` is an e-mail address we take: one PHP's check
-     * passes whose local part is not quoted. PHP allows a quoted local
-     * part, which can carry an escaped line break into a mail header or
-     * read like another address ("someone@example.com"@example.net), and
-     * no mailbox we send to or sign for needs one. Every place that asks
-     * whether a value is an e-mail address asks here.
+     * Returns true if `$address` passes PHP's email validation and does not
+     * use a quoted local part. Quoted local parts can smuggle escaped line
+     * breaks into mail headers or masquerade as other addresses (for example,
+     * `"someone@example.com"@example.net`), so they are rejected everywhere
+     * email addresses are validated.
      */
     public static function isEmailAddress(string $address): bool
     {
@@ -125,10 +122,9 @@ final class ZanUtils
     }
 
     /**
-     * Whether `$name` is a hostname: letters, digits and hyphens in labels
-     * of 1 to 63, no label starting or ending with a hyphen, at most 253
-     * in all (a last dot allowed). A longer name is refused before its
-     * characters are read.
+     * Returns true if `$name` is a valid hostname: labels of 1–63 ASCII
+     * letters, digits, or hyphens (not starting or ending with a hyphen),
+     * totaling at most 253 characters (optional trailing dot allowed).
      */
     public static function isHostname(string $name): bool
     {
@@ -141,7 +137,7 @@ final class ZanUtils
         );
     }
 
-    /** A keyed 64-bit hash of `$value` (SipHash), as an integer. */
+    /** Computes a keyed 64-bit SipHash of `$value` as an integer. */
     public static function keyedShortHashInt(string $value, string $key): int
     {
         return unpack(
@@ -150,7 +146,7 @@ final class ZanUtils
         )[1];
     }
 
-    /** A keyed, non-reversible 256-bit fingerprint of `$value` (BLAKE2b). */
+    /** Computes a keyed, non-reversible 256-bit BLAKE2b hash of `$value`. */
     public static function keyedHash256(string $value, string $key): string
     {
         return sodium_crypto_generichash(
@@ -161,8 +157,8 @@ final class ZanUtils
     }
 
     /**
-     * Text with dashes and underscores made spaces, each word capitalized:
-     * `site_name` reads Site Name.
+     * Converts dashes and underscores to spaces and capitalizes each word
+     * (for example, `site_name` becomes `Site Name`).
      */
     public static function toTitleCase(string $text): string
     {
@@ -175,10 +171,9 @@ final class ZanUtils
     }
 
     /**
-     * A name made safe to save a download under: whitespace becomes
-     * underscores, characters a file system reserves are dropped, and it
-     * is cut to `$maxBytes` without splitting a character; `$fallback`
-     * when nothing is left.
+     * Sanitizes a filename for downloads: replaces whitespace with underscores,
+     * strips filesystem-reserved characters, and truncates to `$maxBytes` on a
+     * valid UTF-8 boundary. Returns `$fallback` if nothing remains.
      */
     public static function safeDownloadFilename(
         string $name,
@@ -202,7 +197,7 @@ final class ZanUtils
                 replacement: '',
                 subject: $clean,
             ) ?? '';
-        // Leading and trailing dots and underscores trip up some systems' saving.
+        // Leading and trailing dots and underscores cause trouble when saving on some systems.
         $clean = trim(string: $clean, characters: ' ._');
         if ($clean === '') {
             return $fallback;
@@ -216,11 +211,10 @@ final class ZanUtils
     }
 
     /**
-     * A new UUIDv7 (RFC 9562) as its 16 bytes: 48 bits of Unix
-     * milliseconds, the version, 12 bits of the millisecond's fraction
-     * from the microseconds (the RFC's method 3), the variant, and 62
-     * random bits. Ordered by time, and unique across machines that share
-     * nothing.
+     * Generates a 16-byte UUIDv7 (RFC 9562): 48 bits of Unix milliseconds,
+     * version nibble, 12 sub-millisecond bits from microseconds (RFC method 3),
+     * variant bits, and 62 random bits. Time-ordered and safe to generate
+     * independently across machines.
      */
     public static function uuidV7Bytes(): string
     {
@@ -239,22 +233,21 @@ final class ZanUtils
         );
     }
 
-    /** A new UUIDv7 as 32 lowercase hex digits, which sort by time. */
+    /** Generates a time-ordered UUIDv7 as 32 lowercase hex characters. */
     public static function uuidV7Hex(): string
     {
         return bin2hex(string: self::uuidV7Bytes());
     }
 
-    /** A new UUIDv7 in its usual text form, 8-4-4-4-12, which sorts by time. */
+    /** Generates a time-ordered UUIDv7 in standard 8-4-4-4-12 hyphenated form. */
     public static function uuidV7(): string
     {
         return self::formatUuid(value: self::uuidV7Bytes());
     }
 
     /**
-     * A UUID in its usual text form (8-4-4-4-12, lowercase), from its 16
-     * bytes or its hex with or without dashes; the nil UUID for anything
-     * else.
+     * Formats a 16-byte binary UUID or 32-hex-digit string (with or without
+     * dashes) as lowercase 8-4-4-4-12 text. Returns the nil UUID for invalid input.
      */
     public static function formatUuid(mixed $value): string
     {
@@ -283,11 +276,9 @@ final class ZanUtils
     }
 
     /**
-     * CSS with its comments and needless whitespace removed; quoted
-     * strings stay exactly as written, and spaces around + and - stay
-     * for calc(). A space before a colon stays: in a selector it is the
-     * descendant combinator before a pseudo-class (`.card :is(…)`), which
-     * removing would make a different selector.
+     * Strips comments and unnecessary whitespace from CSS while preserving
+     * quoted strings, spaces around `+` and `-` for `calc()`, and spaces
+     * before colons (so descendant selectors like `.card :is(…)` stay valid).
      */
     public static function minifyCss(string $css): string
     {
@@ -298,7 +289,7 @@ final class ZanUtils
                 subject: $css,
             ) ?? $css;
 
-        // Quoted strings are set aside, so URLs and content values stay intact.
+        // Temporarily replace quoted strings so URLs and content values are preserved.
         $strings = [];
         $css =
             preg_replace_callback(
@@ -334,7 +325,7 @@ final class ZanUtils
         return trim(string: strtr($css, $strings));
     }
 
-    /** A 10-digit phone number as (XXX) XXX-XXXX; any other as its digits. */
+    /** Formats a 10-digit phone number as `(XXX) XXX-XXXX`, or returns other lengths as plain digits. */
     public static function formatPhoneNumber(int $digits): string
     {
         $text = (string)$digits;
@@ -352,10 +343,9 @@ final class ZanUtils
     }
 
     /**
-     * A phone number held as its E.164 digits, country code first, as a
-     * person reads it: a number of the North American plan (country code
-     * 1 and ten digits) as +1 555-555-0100, any other as + and its digits,
-     * since where another country's groups break needs that country's plan.
+     * Formats an E.164 phone number stored as digits (country code first).
+     * North American numbers (`1` plus 10 digits) become `+1 555-555-0100`;
+     * all others become `+` followed by the raw digits.
      */
     public static function formatE164PhoneNumber(int $digits): string
     {
@@ -373,7 +363,7 @@ final class ZanUtils
         );
     }
 
-    /** A US ZIP code, ZIP+4 when the four are given; empty without one. */
+    /** Formats a US ZIP code (or ZIP+4 when `$zip4` is provided); returns an empty string if null. */
     public static function formatZipCode(?int $zip5, ?int $zip4 = null): string
     {
         if ($zip5 === null) {
@@ -388,7 +378,7 @@ final class ZanUtils
             );
     }
 
-    /** An amount in cents as dollars, $1,234.56; Unknown without one. */
+    /** Formats cents as US dollars (for example, `$1,234.56`), or `'Unknown'` if null. */
     public static function formatUsdCents(?int $cents): string
     {
         if ($cents === null) {
@@ -398,10 +388,10 @@ final class ZanUtils
     }
 
     /**
-     * A size in bytes in binary units, 1.23 MiB: two decimals under 10,
-     * one under 100, none above, and whole bytes as they are, always in
-     * English, for logs. Format a size in the reader's language in the
-     * application layer.
+     * Formats a byte count in binary units (for example, `1.23 MiB`): two
+     * decimals below 10, one below 100, none at 100 or above, and whole bytes
+     * as integers. Always formatted in English for logs; format user-facing
+     * sizes in the application layer.
      */
     public static function formatByteSize(int|float $bytes): string
     {
@@ -429,7 +419,7 @@ final class ZanUtils
     }
 
     /**
-     * The day in UTC, written the same in every language.
+     * Formats the UTC date in a locale-independent form.
      *
      * @return string Like '2025-11-15'
      */
@@ -439,7 +429,7 @@ final class ZanUtils
     }
 
     /**
-     * The moment in UTC to the minute, written the same in every language.
+     * Formats the UTC timestamp to minute precision in a locale-independent form.
      *
      * @return string Like '2025-11-15 16:29 UTC'
      */
@@ -454,8 +444,7 @@ final class ZanUtils
     }
 
     /**
-     * The moment in UTC to the millisecond, written the same in every
-     * language.
+     * Formats the UTC timestamp to millisecond precision in a locale-independent form.
      *
      * @return string Like '2025-11-15 16:29:34.192 UTC'
      */
@@ -473,10 +462,10 @@ final class ZanUtils
     }
 
     /**
-     * `$baseUri` with a path segment added and query parameters after its
-     * own query, which is kept byte for byte, as an OAuth redirect URI's
-     * must be (RFC 6749 §3.1.2). Slashes where the paths meet are made
-     * one; the port stays. Nothing given is re-encoded.
+     * Appends an optional path segment and query parameters to `$baseUri`,
+     * preserving the existing query string byte for byte (as required for
+     * OAuth redirect URIs in RFC 6749 §3.1.2). Collapses slashes at the join
+     * point and preserves the port.
      *
      * @param array<string, mixed> $queryParams
      *
@@ -511,7 +500,7 @@ final class ZanUtils
         return $uri->toRawString();
     }
 
-    /** print_r's dump of `$value`, in a pre block for a page. */
+    /** Wraps `print_r($value, true)` in an HTML-escaped `<pre>` block. */
     public static function printRAsHtml(mixed $value): string
     {
         $dump = htmlspecialchars(

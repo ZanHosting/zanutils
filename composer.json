@@ -1,6 +1,6 @@
 {
   "name": "zanhosting/zanutils",
-  "description": "General-purpose PHP helpers: base64url, JSON, UUIDv7, keyed hashing, URI building and formatting.",
+  "description": "General-purpose PHP helpers for base64url, JSON, UUIDv7, keyed hashing, URI building, and formatting.",
   "homepage": "https://zanhosting.com/",
   "type": "library",
   "license": "Apache-2.0",
