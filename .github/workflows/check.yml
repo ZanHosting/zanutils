@@ -18,7 +18,7 @@ jobs:
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.5'
-          extensions: ctype, filter, json, mbstring, sodium
+          extensions: ctype, filter, json, mbstring
           tools: composer:v2
           coverage: none
 

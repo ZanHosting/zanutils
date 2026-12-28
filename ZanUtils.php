@@ -17,27 +17,21 @@ use function ctype_xdigit;
 use function filter_var;
 use function gettimeofday;
 use function gmdate;
-use function htmlspecialchars;
 use function http_build_query;
 use function intdiv;
 use function is_array;
 use function is_string;
 use function json_decode;
 use function ltrim;
-use function mb_convert_case;
 use function mb_strcut;
-use function number_format;
 use function ord;
 use function pack;
 use function preg_replace;
-use function preg_replace_callback;
-use function print_r;
 use function random_bytes;
 use function rtrim;
-use function sodium_crypto_generichash;
-use function sodium_crypto_shorthash;
 use function sprintf;
 use function str_contains;
+use function str_ends_with;
 use function str_repeat;
 use function str_replace;
 use function strlen;
@@ -45,13 +39,9 @@ use function strtolower;
 use function strtr;
 use function substr;
 use function trim;
-use function unpack;
-use const ENT_QUOTES;
-use const ENT_SUBSTITUTE;
 use const FILTER_FLAG_HOSTNAME;
 use const FILTER_VALIDATE_DOMAIN;
 use const FILTER_VALIDATE_EMAIL;
-use const MB_CASE_TITLE;
 use const PHP_QUERY_RFC3986;
 
 /**
@@ -60,9 +50,6 @@ use const PHP_QUERY_RFC3986;
  */
 final class ZanUtils
 {
-    /** Number of seconds in a Unix day. */
-    public const int SECONDS_A_DAY = 86_400;
-
     /** Encodes bytes as unpadded URL-safe base64 (RFC 4648 §5). */
     public static function base64UrlEncode(string $data): string
     {
@@ -104,11 +91,13 @@ final class ZanUtils
     }
 
     /**
-     * Returns true if `$address` passes PHP's email validation and does not
-     * use a quoted local part. Quoted local parts can smuggle escaped line
-     * breaks into mail headers or masquerade as other addresses (for example,
-     * `"someone@example.com"@example.net`), so they are rejected everywhere
-     * email addresses are validated.
+     * Returns true if `$address` passes PHP's email validation, does not use
+     * a quoted local part and has a domain name after the `@`, not an IP
+     * address in square brackets (`user@[192.0.2.1]`). Quoted local parts
+     * can smuggle escaped line breaks into mail headers or masquerade as
+     * other addresses (for example, `"someone@example.com"@example.net`),
+     * and only a script writes an IP address there, so both are rejected
+     * everywhere email addresses are validated.
      */
     public static function isEmailAddress(string $address): bool
     {
@@ -118,6 +107,7 @@ final class ZanUtils
                 filter: FILTER_VALIDATE_EMAIL,
             ) !== false
                 && !str_contains(haystack: $address, needle: '"')
+                && !str_ends_with(haystack: $address, needle: ']')
         );
     }
 
@@ -134,39 +124,6 @@ final class ZanUtils
                 filter: FILTER_VALIDATE_DOMAIN,
                 options: FILTER_FLAG_HOSTNAME,
             ) !== false
-        );
-    }
-
-    /** Computes a keyed 64-bit SipHash of `$value` as an integer. */
-    public static function keyedShortHashInt(string $value, string $key): int
-    {
-        return unpack(
-            format: 'J',
-            string: sodium_crypto_shorthash(message: $value, key: $key),
-        )[1];
-    }
-
-    /** Computes a keyed, non-reversible 256-bit BLAKE2b hash of `$value`. */
-    public static function keyedHash256(string $value, string $key): string
-    {
-        return sodium_crypto_generichash(
-            message: $value,
-            key: $key,
-            length: 32,
-        );
-    }
-
-    /**
-     * Converts dashes and underscores to spaces and capitalizes each word
-     * (for example, `site_name` becomes `Site Name`).
-     */
-    public static function toTitleCase(string $text): string
-    {
-        $spaced = str_replace(search: ['-', '_'], replace: ' ', subject: $text);
-        return mb_convert_case(
-            string: $spaced,
-            mode: MB_CASE_TITLE,
-            encoding: 'UTF-8',
         );
     }
 
@@ -276,118 +233,6 @@ final class ZanUtils
     }
 
     /**
-     * Strips comments and unnecessary whitespace from CSS while preserving
-     * quoted strings, spaces around `+` and `-` for `calc()`, and spaces
-     * before colons (so descendant selectors like `.card :is(…)` stay valid).
-     */
-    public static function minifyCss(string $css): string
-    {
-        $css =
-            preg_replace(
-                pattern: '#/\*.*?\*/#s',
-                replacement: '',
-                subject: $css,
-            ) ?? $css;
-
-        // Temporarily replace quoted strings so URLs and content values are preserved.
-        $strings = [];
-        $css =
-            preg_replace_callback(
-                pattern: '/"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'/',
-                callback: function (array $match) use (&$strings): string {
-                    $placeholder = '___CSS_STR_' . count(value: $strings) . '___';
-                    $strings[$placeholder] = $match[0];
-                    return $placeholder;
-                },
-                subject: $css,
-            ) ?? $css;
-
-        $css =
-            preg_replace(
-                pattern: '/\s+/',
-                replacement: ' ',
-                subject: $css,
-            ) ?? $css;
-        $css =
-            preg_replace(
-                pattern: '/\s*([{};,>])\s*/',
-                replacement: '$1',
-                subject: $css,
-            ) ?? $css;
-        $css =
-            preg_replace(
-                pattern: '/:\s+/',
-                replacement: ':',
-                subject: $css,
-            ) ?? $css;
-        $css = str_replace(search: ';}', replace: '}', subject: $css);
-
-        return trim(string: strtr($css, $strings));
-    }
-
-    /** Formats a 10-digit phone number as `(XXX) XXX-XXXX`, or returns other lengths as plain digits. */
-    public static function formatPhoneNumber(int $digits): string
-    {
-        $text = (string)$digits;
-        if (strlen($text) !== 10) {
-            return $text;
-        }
-        return (
-            '('
-                . substr(string: $text, offset: 0, length: 3)
-                . ') '
-                . substr(string: $text, offset: 3, length: 3)
-                . '-'
-                . substr(string: $text, offset: 6, length: 4)
-        );
-    }
-
-    /**
-     * Formats an E.164 phone number stored as digits (country code first).
-     * North American numbers (`1` plus 10 digits) become `+1 555-555-0100`;
-     * all others become `+` followed by the raw digits.
-     */
-    public static function formatE164PhoneNumber(int $digits): string
-    {
-        $text = (string)$digits;
-        if (strlen($text) !== 11 || $text[0] !== '1') {
-            return "+{$text}";
-        }
-        return (
-            '+1 '
-                . substr(string: $text, offset: 1, length: 3)
-                . '-'
-                . substr(string: $text, offset: 4, length: 3)
-                . '-'
-                . substr(string: $text, offset: 7, length: 4)
-        );
-    }
-
-    /** Formats a US ZIP code (or ZIP+4 when `$zip4` is provided); returns an empty string if null. */
-    public static function formatZipCode(?int $zip5, ?int $zip4 = null): string
-    {
-        if ($zip5 === null) {
-            return '';
-        }
-        return $zip4 === null
-            ? sprintf('%05d', $zip5)
-            : sprintf(
-                '%05d-%04d',
-                $zip5,
-                $zip4,
-            );
-    }
-
-    /** Formats cents as US dollars (for example, `$1,234.56`), or `'Unknown'` if null. */
-    public static function formatUsdCents(?int $cents): string
-    {
-        if ($cents === null) {
-            return 'Unknown';
-        }
-        return '$' . number_format(num: $cents / 100, decimals: 2);
-    }
-
-    /**
      * Formats a byte count in binary units (for example, `1.23 MiB`): two
      * decimals below 10, one below 100, none at 100 or above, and whole bytes
      * as integers. Always formatted in English for logs; format user-facing
@@ -467,14 +312,14 @@ final class ZanUtils
      * OAuth redirect URIs in RFC 6749 §3.1.2). Collapses slashes at the join
      * point and preserves the port.
      *
-     * @param array<string, mixed> $queryParams
+     * @param array<string, mixed> $queryParameters
      *
      * @throws InvalidUriException
      */
     public static function buildUri(
         string $baseUri,
         string $extraPath = '',
-        array $queryParams = [],
+        array $queryParameters = [],
     ): string {
         $uri = new Uri(uri: $baseUri);
         if ($extraPath !== '') {
@@ -484,9 +329,9 @@ final class ZanUtils
                     . ltrim(string: $extraPath, characters: '/'),
             );
         }
-        if ($queryParams !== []) {
+        if ($queryParameters !== []) {
             $addedQuery = http_build_query(
-                data: $queryParams,
+                data: $queryParameters,
                 arg_separator: '&',
                 encoding_type: PHP_QUERY_RFC3986,
             );
@@ -498,20 +343,5 @@ final class ZanUtils
             );
         }
         return $uri->toRawString();
-    }
-
-    /** Wraps `print_r($value, true)` in an HTML-escaped `<pre>` block. */
-    public static function printRAsHtml(mixed $value): string
-    {
-        $dump = htmlspecialchars(
-            string: print_r(value: $value, return: true),
-            flags: ENT_QUOTES | ENT_SUBSTITUTE,
-            encoding: 'UTF-8',
-        );
-        return <<<HTML
-            <pre class="has-text-left">
-                $dump
-            </pre>
-            HTML;
     }
 }
